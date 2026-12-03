@@ -9,6 +9,7 @@ from rnapolis.scorer import compute_score, evaluate_similarity
 from scipy.stats import spearmanr
 from tqdm import tqdm
 import json
+from optuna.samplers import RandomSampler, TPESampler, GPSampler, NSGAIIISampler
 
 
 def eval_one(model_filename, dir_path, target_path):
@@ -35,7 +36,7 @@ def load_dataset(dir_name, measure_to_correlate="RMSD"):
         target_path = os.path.join(dir_path, target_filename)
         metrics_by_file = {}
 
-        with concurrent.futures.ProcessPoolExecutor(max_workers=32) as executor:
+        with concurrent.futures.ProcessPoolExecutor(max_workers=28) as executor:
             futures = {
             executor.submit(eval_one, f, dir_path, target_path): f
             for f in pdb_files
@@ -86,98 +87,42 @@ def make_objective(pairs):
 
 
 if __name__ == "__main__":
-    measure = "RMSD"
-    direction = "minimize"
-    dir = "R1107"
+    samplers = [RandomSampler, TPESampler, GPSampler, NSGAIIISampler]
+    measures = {
+        'RMSD' : 'minimize', 
+        'TM_score' : 'maximize',
+        'INF all' : 'maximize',
+        'LDDT' : 'maximize',
+    }
+    dirs = ['R1136', 'R1138']
+    #, 'R1107', 'R1108', 'R1116', 'R1117', 'R1126', 'R1128', 'R1149', 'R1156', 'R1189', 'R1190', 
 
-    param_sets = [
-        {
-            "measure" : "RMSD",
-            "direction" : "minimize",
-            "dir" : "R1107"
-        },
-        {
-            "measure" : "RMSD",
-            "direction" : "minimize",
-            "dir" : "R1108"
-        },
-        {
-            "measure" : "RMSD",
-            "direction" : "minimize",
-            "dir" : "R1116"
-        },
-        {
-            "measure" : "TM_score",
-            "direction" : "maximize",
-            "dir" : "R1107"
-        },
-        {
-            "measure" : "TM_score",
-            "direction" : "maximize",
-            "dir" : "R1108"
-        },
-        {
-            "measure" : "TM_score",
-            "direction" : "maximize",
-            "dir" : "R1116"
-        },
-        {
-            "measure" : "INF all",
-            "direction" : "maximize",
-            "dir" : "R1107"
-        },
-        {
-            "measure" : "INF all",
-            "direction" : "maximize",
-            "dir" : "R1108"
-        },
-        {
-            "measure" : "INF all",
-            "direction" : "maximize",
-            "dir" : "R1116"
-        },
-        {
-            "measure" : "LDDT",
-            "direction" : "maximize",
-            "dir" : "R1107"
-        },
-        {
-            "measure" : "LDDT",
-            "direction" : "maximize",
-            "dir" : "R1108"
-        },
-        {
-            "measure" : "LDDT",
-            "direction" : "maximize",
-            "dir" : "R1116"
-        }
-    ]
+    for measure in measures.keys():
+        for dir in dirs:
+            for sampler in samplers:
+                measure = measure
+                direction = measures[measure]
 
-    for param_set in param_sets:
-        dir = param_set["dir"]
-        measure = param_set["measure"]
-        direction = param_set["direction"]
+                pairs = load_dataset(dir, measure_to_correlate=measure)
 
-        pairs = load_dataset(dir, measure_to_correlate=measure)
+                study = optuna.create_study(direction=direction, sampler=sampler())
+                study.optimize(make_objective(pairs), n_trials=500)
 
-        study = optuna.create_study(direction=direction)
-        study.optimize(make_objective(pairs), n_trials=500)
+                p = study.best_params
+                weights = {
+                    "WEIGHTS_FIT": normalise([p[f"wf_{i}"] for i in range(2)]),
+                    "WEIGHTS_CONCENTRATION": normalise([p[f"wc_{i}"] for i in range(4)]),
+                    "WEIGHTS_UNIFORMITY": normalise([p[f"wu_{i}"] for i in range(6)]),
+                    "WEIGHTS_COMPOSITE": normalise([p[f"ws_{i}"] for i in range(3)]),
+                }
+                result = {
+                    "dir": dir,
+                    "measure": measure,
+                    "direction": direction,
+                    "best_spearman_rho": study.best_value,
+                    "weights": weights,
+                }
 
-        p = study.best_params
-        weights = {
-            "WEIGHTS_FIT": normalise([p[f"wf_{i}"] for i in range(2)]),
-            "WEIGHTS_CONCENTRATION": normalise([p[f"wc_{i}"] for i in range(4)]),
-            "WEIGHTS_UNIFORMITY": normalise([p[f"wu_{i}"] for i in range(6)]),
-            "WEIGHTS_COMPOSITE": normalise([p[f"ws_{i}"] for i in range(3)]),
-        }
-        result = {
-            "dir": dir,
-            "measure": measure,
-            "direction": direction,
-            "best_spearman_rho": study.best_value,
-            "weights": weights,
-        }
-
-        output_file = f"optuna_results_{dir}_{measure}.json"
-        with open(output_file, "w") as f:
-            json.dump(result, f, indent=2)
+                output_file = f"optuna_results_{dir}_{measure}_{sampler}.json"
+                with open(output_file, "w") as f:
+                    json.dump(result, f, indent=2)
