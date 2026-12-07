@@ -1,0 +1,31 @@
+{
+  "dir": "R1108",
+  "measure": "INF all",
+  "direction": "maximize",
+  "best_spearman_rho": 0.45397579320923365,
+  "weights": {
+    "WEIGHTS_FIT": [
+      0.0,
+      1.0
+    ],
+    "WEIGHTS_CONCENTRATION": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "WEIGHTS_UNIFORMITY": [
+      0.0,
+      0.3229024729599853,
+      0.22306946192598373,
+      0.35482994787490746,
+      0.0,
+      0.09919811723912346
+    ],
+    "WEIGHTS_COMPOSITE": [
+      0.0,
+      0.7529092854396849,
+      0.24709071456031506
+    ]
+  }
+}

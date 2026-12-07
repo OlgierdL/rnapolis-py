@@ -36,7 +36,7 @@ def load_dataset(dir_name, measure_to_correlate="RMSD"):
         target_path = os.path.join(dir_path, target_filename)
         metrics_by_file = {}
 
-        with concurrent.futures.ProcessPoolExecutor(max_workers=28) as executor:
+        with concurrent.futures.ProcessPoolExecutor(max_workers=14) as executor:
             futures = {
             executor.submit(eval_one, f, dir_path, target_path): f
             for f in pdb_files
@@ -86,6 +86,45 @@ def make_objective(pairs):
     return objective
 
 
+def spearman_for(pairs, wf, wc, wu, ws):
+    x_vals = [val for val, _ in pairs]
+    y_vals = [compute_score(m, wf, wc, wu, ws) for _, m in pairs]
+    corr = spearmanr(x_vals, y_vals).statistic
+    return 0.0 if math.isnan(corr) else float(corr)
+
+
+def fisher_mean(correlations):
+    eps = 1e-4
+    if not correlations:
+        return 0.0
+    zs = [math.atanh(max(-1.0 + eps, min(1.0 - eps, r))) for r in correlations]
+    return math.tanh(sum(zs) / len(zs))
+
+
+def make_global_objective(pairs_by_dir):
+    dir_names = list(pairs_by_dir.keys())
+
+    def objective(trial):
+        wf = normalise([trial.suggest_float(f"wf_{i}", 0.0, 1.0) for i in range(2)])
+        wc = normalise([trial.suggest_float(f"wc_{i}", 0.0, 1.0) for i in range(4)])
+        wu = normalise([trial.suggest_float(f"wu_{i}", 0.0, 1.0) for i in range(6)])
+        ws = normalise([trial.suggest_float(f"ws_{i}", 0.0, 1.0) for i in range(3)])
+
+        corrs = [spearman_for(pairs_by_dir[d], wf, wc, wu, ws) for d in dir_names]
+        trial.set_user_attr("per_dir_rho", dict(zip(dir_names, corrs)))
+        return fisher_mean(corrs)
+    return objective
+
+
+def weights_from_params(p):
+    return {
+        "WEIGHTS_FIT": normalise([p[f"wf_{i}"] for i in range(2)]),
+        "WEIGHTS_CONCENTRATION": normalise([p[f"wc_{i}"] for i in range(4)]),
+        "WEIGHTS_UNIFORMITY": normalise([p[f"wu_{i}"] for i in range(6)]),
+        "WEIGHTS_COMPOSITE": normalise([p[f"ws_{i}"] for i in range(3)]),
+    }
+
+
 if __name__ == "__main__":
     samplers = [RandomSampler, TPESampler, GPSampler, NSGAIIISampler]
     measures = {
@@ -94,9 +133,8 @@ if __name__ == "__main__":
         'INF all' : 'maximize',
         'LDDT' : 'maximize',
     }
-    dirs = ['R1136', 'R1138']
-    #, 'R1107', 'R1108', 'R1116', 'R1117', 'R1126', 'R1128', 'R1149', 'R1156', 'R1189', 'R1190', 
-
+    dirs = ['R1107', 'R1108', 'R1116', 'R1117', 'R1126', 'R1128', 'R1149', 'R1156', 'R1189', 'R1190', 'R1136']
+    #'R1138'
     for measure in measures.keys():
         for dir in dirs:
             for sampler in samplers:
@@ -108,21 +146,37 @@ if __name__ == "__main__":
                 study = optuna.create_study(direction=direction, sampler=sampler())
                 study.optimize(make_objective(pairs), n_trials=500)
 
-                p = study.best_params
-                weights = {
-                    "WEIGHTS_FIT": normalise([p[f"wf_{i}"] for i in range(2)]),
-                    "WEIGHTS_CONCENTRATION": normalise([p[f"wc_{i}"] for i in range(4)]),
-                    "WEIGHTS_UNIFORMITY": normalise([p[f"wu_{i}"] for i in range(6)]),
-                    "WEIGHTS_COMPOSITE": normalise([p[f"ws_{i}"] for i in range(3)]),
-                }
                 result = {
                     "dir": dir,
                     "measure": measure,
                     "direction": direction,
                     "best_spearman_rho": study.best_value,
-                    "weights": weights,
+                    "weights": weights_from_params(study.best_params),
                 }
 
                 output_file = f"optuna_results_{dir}_{measure}_{sampler}.json"
                 with open(output_file, "w") as f:
                     json.dump(result, f, indent=2)
+
+    for measure, direction in measures.items():
+        pairs_by_dir = {d: load_dataset(d, measure_to_correlate=measure) for d in dirs}
+        pairs_by_dir = {d: p for d, p in pairs_by_dir.items() if len(p) > 3}
+
+        for sampler in samplers:
+            study = optuna.create_study(direction=direction, sampler=sampler())
+            study.optimize(make_global_objective(pairs_by_dir), n_trials=2000)
+
+            result = {
+                "dirs": list(pairs_by_dir.keys()),
+                "n_per_dir": {d: len(p) for d, p in pairs_by_dir.items()},
+                "measure": measure,
+                "direction": direction,
+                "sampler": sampler.__name__,
+                "best_fisher_mean_spearman_rho": study.best_value,
+                "per_dir_spearman_rho": study.best_trial.user_attrs["per_dir_rho"],
+                "weights": weights_from_params(study.best_params),
+            }
+
+            output_file = f"optuna_results_ALL_{measure}_{sampler.__name__}.json"
+            with open(output_file, "w") as f:
+                json.dump(result, f, indent=2)

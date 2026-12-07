@@ -356,7 +356,7 @@ def _parse_structures(target_path, model_path):
     return target_torsion, model_torsion
 
 
-def _compute_statistics(signed_diffs, unsigned_diffs, n_bootstrap):
+def _compute_statistics(signed_diffs, unsigned_diffs, n_bootstrap, full=False):
     """Compute all circular statistics, CIs, and hypothesis tests."""
     signed_diffs_arr = np.array(signed_diffs)
     unsigned_diffs_arr = np.array(unsigned_diffs)
@@ -367,22 +367,52 @@ def _compute_statistics(signed_diffs, unsigned_diffs, n_bootstrap):
     mcq, rmcq = descriptive.circ_mean_and_r(unsigned_diffs_arr)
     mcd, rmcd = descriptive.circ_mean_and_r(signed_diffs_arr)
 
-    if all_diffs_zero:
-        ci_lower_mcq, ci_upper_mcq, ci_lower_mcd, ci_upper_mcd = 0, 0, 0, 0
-    else:
-        ci_lower_mcq, ci_upper_mcq = descriptive.circ_mean_ci(
-            unsigned_diffs_arr, method="bootstrap", ci=0.95, mean=mcq
-        )
-        ci_lower_mcd, ci_upper_mcd = descriptive.circ_mean_ci(
-            signed_diffs_arr, method="bootstrap", ci=0.95, mean=mcd
+    if full:
+        ci_lower_rmcq, ci_upper_rmcq = bootstrap_ci(
+            unsigned_diffs, lambda s: descriptive.circ_r(np.array(s)), n_bootstrap
         )
 
-    ci_lower_rmcq, ci_upper_rmcq = bootstrap_ci(
-        unsigned_diffs, lambda s: descriptive.circ_r(np.array(s)), n_bootstrap
-    )
-    ci_lower_rmcd, ci_upper_rmcd = bootstrap_ci(
-        signed_diffs, lambda s: descriptive.circ_r(np.array(s)), n_bootstrap
-    )
+        ci_lower_rmcd, ci_upper_rmcd = bootstrap_ci(
+            signed_diffs, lambda s: descriptive.circ_r(np.array(s)), n_bootstrap
+        )
+
+        ci_lower_medcq, ci_upper_medcq = [
+        float(v)
+        for v in descriptive.circ_median_ci(
+            alpha=unsigned_diffs_arr, method="bootstrap", ci=0.95, median=medcq
+        )[:2]
+        ]
+
+        ci_lower_medcd, ci_upper_medcd = [
+            float(v)
+            for v in descriptive.circ_median_ci(
+                alpha=signed_diffs_arr, method="bootstrap", ci=0.95, median=medcd
+            )[:2]
+        ]
+
+        ci_lower_circular_mad_mcq, ci_upper_circular_mad_mcq = bootstrap_ci(
+            unsigned_diffs, lambda s: circular_mad(s, medcq), n_bootstrap
+        )
+
+        ci_lower_circular_mad_mcd, ci_upper_circular_mad_mcd = bootstrap_ci(
+            signed_diffs, lambda s: circular_mad(s, medcd), n_bootstrap
+        )
+
+        p_sim_test_dmcd = monte_carlo_mad_test(
+            signed_diffs, circular_mad_mcd, True, n_bootstrap
+        )
+
+        if all_diffs_zero:
+            ci_lower_mcq, ci_upper_mcq, ci_lower_mcd, ci_upper_mcd = 0, 0, 0, 0
+        else:
+            ci_lower_mcq, ci_upper_mcq = descriptive.circ_mean_ci(
+                unsigned_diffs_arr, method="bootstrap", ci=0.95, mean=mcq
+            )
+            ci_lower_mcd, ci_upper_mcd = descriptive.circ_mean_ci(
+                signed_diffs_arr, method="bootstrap", ci=0.95, mean=mcd
+            )
+        
+        p_rayleigh_dmcq = float(hypothesis.rayleigh_test(doubled_unsigned_arr).pval)
 
     if all_diffs_zero:
         medcq, medcd = 0, 0
@@ -390,38 +420,14 @@ def _compute_statistics(signed_diffs, unsigned_diffs, n_bootstrap):
         medcq = descriptive.circ_median(unsigned_diffs_arr)
         medcd = descriptive.circ_median(signed_diffs_arr)
 
-    ci_lower_medcq, ci_upper_medcq = [
-        float(v)
-        for v in descriptive.circ_median_ci(
-            alpha=unsigned_diffs_arr, method="bootstrap", ci=0.95, median=medcq
-        )[:2]
-    ]
-    ci_lower_medcd, ci_upper_medcd = [
-        float(v)
-        for v in descriptive.circ_median_ci(
-            alpha=signed_diffs_arr, method="bootstrap", ci=0.95, median=medcd
-        )[:2]
-    ]
-
     circular_mad_mcq = circular_mad(unsigned_diffs, medcq)
     circular_mad_mcd = circular_mad(signed_diffs, medcd)
 
-    ci_lower_circular_mad_mcq, ci_upper_circular_mad_mcq = bootstrap_ci(
-        unsigned_diffs, lambda s: circular_mad(s, medcq), n_bootstrap
-    )
-    ci_lower_circular_mad_mcd, ci_upper_circular_mad_mcd = bootstrap_ci(
-        signed_diffs, lambda s: circular_mad(s, medcd), n_bootstrap
-    )
-
-    p_rayleigh_dmcd = float(hypothesis.rayleigh_test(signed_diffs_arr).pval)
-    p_rayleigh_dmcq = float(hypothesis.rayleigh_test(doubled_unsigned_arr).pval)
-
-    p_sim_test_dmcd = monte_carlo_mad_test(
-        signed_diffs, circular_mad_mcd, True, n_bootstrap
-    )
     p_sim_test_dmcq = monte_carlo_mad_test(
         unsigned_diffs, circular_mad_mcq, False, n_bootstrap
     )
+
+    p_rayleigh_dmcd = float(hypothesis.rayleigh_test(signed_diffs_arr).pval)
 
     if all_diffs_zero:
         p_wilcoxon_dmcd, p_watson_dmcd, p_watson_dmcq = 0, 0, 0
@@ -435,32 +441,32 @@ def _compute_statistics(signed_diffs, unsigned_diffs, n_bootstrap):
         "mcd": mcd,
         "rmcq": float(rmcq),
         "rmcd": float(rmcd),
-        "ci_lower_mcq": ci_lower_mcq,
-        "ci_upper_mcq": ci_upper_mcq,
-        "ci_lower_mcd": ci_lower_mcd,
-        "ci_upper_mcd": ci_upper_mcd,
-        "ci_lower_rmcq": ci_lower_rmcq,
-        "ci_upper_rmcq": ci_upper_rmcq,
-        "ci_lower_rmcd": ci_lower_rmcd,
-        "ci_upper_rmcd": ci_upper_rmcd,
+        # "ci_lower_mcq": ci_lower_mcq,
+        # "ci_upper_mcq": ci_upper_mcq,
+        # "ci_lower_mcd": ci_lower_mcd,
+        # "ci_upper_mcd": ci_upper_mcd,
+        # "ci_lower_rmcq": ci_lower_rmcq,
+        # "ci_upper_rmcq": ci_upper_rmcq,
+        # "ci_lower_rmcd": ci_lower_rmcd,
+        # "ci_upper_rmcd": ci_upper_rmcd,
         "medcq": medcq,
         "medcd": medcd,
-        "ci_lower_medcq": ci_lower_medcq,
-        "ci_upper_medcq": ci_upper_medcq,
-        "ci_lower_medcd": ci_lower_medcd,
-        "ci_upper_medcd": ci_upper_medcd,
+        # "ci_lower_medcq": ci_lower_medcq,
+        # "ci_upper_medcq": ci_upper_medcq,
+        # "ci_lower_medcd": ci_lower_medcd,
+        # "ci_upper_medcd": ci_upper_medcd,
         "circular_mad_mcq": circular_mad_mcq,
         "circular_mad_mcd": circular_mad_mcd,
-        "ci_lower_circular_mad_mcq": ci_lower_circular_mad_mcq,
-        "ci_upper_circular_mad_mcq": ci_upper_circular_mad_mcq,
-        "ci_lower_circular_mad_mcd": ci_lower_circular_mad_mcd,
-        "ci_upper_circular_mad_mcd": ci_upper_circular_mad_mcd,
+        # "ci_lower_circular_mad_mcq": ci_lower_circular_mad_mcq,
+        # "ci_upper_circular_mad_mcq": ci_upper_circular_mad_mcq,
+        # "ci_lower_circular_mad_mcd": ci_lower_circular_mad_mcd,
+        # "ci_upper_circular_mad_mcd": ci_upper_circular_mad_mcd,
         "p_rayleigh_dmcd": p_rayleigh_dmcd,
-        "p_rayleigh_dmcq": p_rayleigh_dmcq,
-        "p_sim_test_dmcd": p_sim_test_dmcd,
+        # "p_rayleigh_dmcq": p_rayleigh_dmcq,
+        # "p_sim_test_dmcd": p_sim_test_dmcd,
         "p_sim_test_dmcq": p_sim_test_dmcq,
         "p_wilcoxon_dmcd": p_wilcoxon_dmcd,
-        "p_watson_dmcd": p_watson_dmcd,
+        # "p_watson_dmcd": p_watson_dmcd,
         "p_watson_dmcq": p_watson_dmcq,
     }
 

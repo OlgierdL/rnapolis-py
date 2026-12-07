@@ -1,0 +1,31 @@
+{
+  "dir": "R1128",
+  "measure": "RMSD",
+  "direction": "minimize",
+  "best_spearman_rho": -0.3568364238598415,
+  "weights": {
+    "WEIGHTS_FIT": [
+      0.0,
+      1.0
+    ],
+    "WEIGHTS_CONCENTRATION": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "WEIGHTS_UNIFORMITY": [
+      0.4273869182479253,
+      0.0,
+      0.14522616350414946,
+      0.4273869182479253,
+      0.0,
+      0.0
+    ],
+    "WEIGHTS_COMPOSITE": [
+      0.0822068859253486,
+      0.9177931140746514,
+      0.0
+    ]
+  }
+}

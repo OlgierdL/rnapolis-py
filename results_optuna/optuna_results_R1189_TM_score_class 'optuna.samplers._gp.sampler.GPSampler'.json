@@ -1,0 +1,31 @@
+{
+  "dir": "R1189",
+  "measure": "TM_score",
+  "direction": "maximize",
+  "best_spearman_rho": 0.14333431582321252,
+  "weights": {
+    "WEIGHTS_FIT": [
+      0.0,
+      1.0
+    ],
+    "WEIGHTS_CONCENTRATION": [
+      0.5,
+      0.0,
+      0.0,
+      0.5
+    ],
+    "WEIGHTS_UNIFORMITY": [
+      0.3823526986594411,
+      0.23529460268111776,
+      0.0,
+      0.0,
+      0.0,
+      0.3823526986594411
+    ],
+    "WEIGHTS_COMPOSITE": [
+      0.0,
+      0.5997457717662055,
+      0.4002542282337946
+    ]
+  }
+}
